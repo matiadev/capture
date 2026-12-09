@@ -62,6 +62,18 @@ function createWindow(): void {
 
 	win.once('ready-to-show', () => win.show());
 
+	win.webContents.on('will-navigate', (event) => {
+		event.preventDefault();
+	});
+
+	win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+	win.webContents.on('will-attach-webview', (_event, webPreferences) => {
+		delete webPreferences.preload;
+		webPreferences.nodeIntegration = false;
+		webPreferences.contextIsolation = true;
+	});
+
 	win.webContents.on('before-input-event', (event, input) => {
 		const accel = process.platform === 'darwin' ? input.meta : input.control;
 		if (accel && !input.alt && !input.shift && input.key.toLowerCase() === 'q') {
@@ -121,8 +133,14 @@ ipcMain.handle('theme:set', (_event, mode) => {
 	return nativeTheme.themeSource;
 });
 
-ipcMain.handle('capture:save-as', async (_event, filePath: string) => {
-	if (!mainWindow) return null;
+function isCaptureFile(filePath: unknown): filePath is string {
+	if (typeof filePath !== 'string') return false;
+	const resolved = path.resolve(filePath);
+	return path.dirname(resolved) === capturesDir() && fs.existsSync(resolved);
+}
+
+ipcMain.handle('capture:save-as', async (_event, filePath: unknown) => {
+	if (!mainWindow || !isCaptureFile(filePath)) return null;
 
 	const isImage = path.extname(filePath).toLowerCase() === '.png';
 
@@ -142,8 +160,8 @@ ipcMain.handle('capture:save-as', async (_event, filePath: string) => {
 	return target;
 });
 
-ipcMain.handle('capture:reveal', async (_event, filePath) => {
-	shell.showItemInFolder(filePath);
+ipcMain.handle('capture:reveal', async (_event, filePath: unknown) => {
+	if (isCaptureFile(filePath)) shell.showItemInFolder(filePath);
 });
 
 app.whenReady().then(() => {
@@ -158,7 +176,7 @@ app.whenReady().then(() => {
 		const target = path.normalize(path.join(BUILD_DIR, pathname));
 		const fallback = path.join(BUILD_DIR, 'index.html');
 
-		if (!target.startsWith(BUILD_DIR)) {
+		if (!target.startsWith(BUILD_DIR + path.sep)) {
 			return new Response('Forbidden', { status: 403 });
 		}
 
