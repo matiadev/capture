@@ -8,7 +8,7 @@
   "main": "electron/main.ts",
   "desktopName": "capture.desktop",
   "scripts": {
-    "dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite dev\" \"wait-on tcp:127.0.0.1:5173 && electron .\"",
+    "dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite dev\" \"wait-on tcp:127.0.0.1:5173 && electron . --dev\"",
     "build": "vite build",
     "start": "pnpm build && electron .",
     "dist": "pnpm build && electron-builder --linux AppImage",

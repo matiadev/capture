@@ -15,7 +15,7 @@ import {
 import { renderVideo, renderImage } from './api.ts';
 import { capturesDir } from './capture.ts';
 
-const isDev = !app.isPackaged && process.env.CAPTURE_PROD !== '1';
+const isDev = !app.isPackaged && process.argv.includes('--dev');
 const DEV_URL = process.env.CAPTURE_DEV_URL || 'http://127.0.0.1:5173';
 const BUILD_DIR = path.join(import.meta.dirname, '..', 'build');
 

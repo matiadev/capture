@@ -100,7 +100,6 @@ export async function startApp(): Promise<AppHandle> {
 			cwd: ROOT,
 			env: {
 				...process.env,
-				CAPTURE_PROD: '1',
 				HOME: home,
 				XDG_CONFIG_HOME: path.join(home, '.config'),
 				XDG_CACHE_HOME: path.join(home, '.cache')
