@@ -2,6 +2,26 @@
 	import { browser } from '$app/env';
 	import type { PageResult, ThemeMode } from '../lib/types';
 
+	interface WebviewElement extends HTMLElement {
+		canGoBack(): boolean;
+		canGoForward(): boolean;
+		goBack(): void;
+		goForward(): void;
+		setZoomFactor(factor: number): void;
+		insertCSS(css: string): Promise<string>;
+		removeInsertedCSS(key: string): Promise<void>;
+	}
+
+	interface LoadFailEvent extends Event {
+		errorCode: number;
+		errorDescription: string;
+		isMainFrame: boolean;
+	}
+
+	const HIDE_SCROLLBAR_CSS =
+		'::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}' +
+		'html{scrollbar-width:none!important}';
+
 	let url = $state('');
 	let viewportWidth = $state(1440);
 	let zoom = $state(1);
@@ -17,7 +37,8 @@
 	let loadError = $state<string | null>(null);
 	let canGoBack = $state(false);
 	let canGoForward = $state(false);
-	let webview: any = null;
+	let webview: WebviewElement | null = null;
+	let scrollbarKey: string | null = null;
 	let result = $state<PageResult | null>(null);
 	let captureState = $state<'idle' | 'capturing' | 'success'>('idle');
 	let imageState = $state<'idle' | 'working' | 'success'>('idle');
@@ -63,8 +84,26 @@
 		request = { id: ++requestId, url: target };
 	}
 
+	async function syncScrollbar(view: WebviewElement) {
+		try {
+			if (hideScrollbar && !scrollbarKey) {
+				scrollbarKey = await view.insertCSS(HIDE_SCROLLBAR_CSS);
+			} else if (!hideScrollbar && scrollbarKey) {
+				const key = scrollbarKey;
+				scrollbarKey = null;
+				await view.removeInsertedCSS(key);
+			}
+		} catch {
+		}
+	}
+
+	function toggleScrollbar() {
+		hideScrollbar = !hideScrollbar;
+		if (webview) syncScrollbar(webview);
+	}
+
 	function attachWebview(node: HTMLElement) {
-		const view = node as any;
+		const view = node as WebviewElement;
 		webview = view;
 
 		const syncHistory = () => {
@@ -85,19 +124,22 @@
 			loadError = null;
 			syncHistory();
 		};
-		const onFail = (event: any) => {
-			if (event.errorCode === -3) return;
+		const onFail = (event: Event) => {
+			const failure = event as LoadFailEvent;
+			if (!failure.isMainFrame || failure.errorCode === -3) return;
 			loading = false;
-			loadError = event.errorDescription || 'The page could not be loaded.';
+			loadError = failure.errorDescription || 'The page could not be loaded.';
 		};
 		const onReady = () => {
 			try {
 				view.setZoomFactor(zoom);
 			} catch {
 			}
+			scrollbarKey = null;
+			syncScrollbar(view);
 		};
 
-		view.addEventListener('loadstart', onStart);
+		view.addEventListener('did-start-loading', onStart);
 		view.addEventListener('did-finish-load', onFinish);
 		view.addEventListener('did-fail-load', onFail);
 		view.addEventListener('dom-ready', onReady);
@@ -105,7 +147,7 @@
 		view.addEventListener('did-navigate-in-page', syncHistory);
 
 		return () => {
-			view.removeEventListener('loadstart', onStart);
+			view.removeEventListener('did-start-loading', onStart);
 			view.removeEventListener('did-finish-load', onFinish);
 			view.removeEventListener('did-fail-load', onFail);
 			view.removeEventListener('dom-ready', onReady);
@@ -167,6 +209,7 @@
 			} else {
 				result = outcome;
 				request = null;
+				loading = false;
 				captureState = 'success';
 				successTimer = setTimeout(() => {
 					captureState = 'idle';
@@ -181,7 +224,7 @@
 	}
 
 	async function runImage() {
-		if (!window.api || imageState === 'working') return;
+		if (!window.api || imageState === 'working' || capturing) return;
 
 		const target = normalizeUrl(url);
 		if (!target) return;
@@ -200,6 +243,7 @@
 
 			result = saved;
 			request = null;
+			loading = false;
 			imageState = 'success';
 			imageTimer = setTimeout(() => {
 				imageState = 'idle';
@@ -226,6 +270,7 @@
 		clearTimeout(imageTimer);
 		captureState = 'idle';
 		imageState = 'idle';
+		runPreview();
 	}
 </script>
 
@@ -442,7 +487,7 @@
 				role="switch"
 				aria-checked={hideScrollbar}
 				aria-label="Hide preview scrollbar"
-				onclick={() => (hideScrollbar = !hideScrollbar)}
+				onclick={toggleScrollbar}
 			>
 				<i></i>
 			</button>
@@ -479,7 +524,7 @@
 				class:is-success={imageState === 'success'}
 				type="button"
 				onclick={runImage}
-				disabled={!ready || (imageState === 'idle' && !hasUrl)}
+				disabled={!ready || capturing || (imageState === 'idle' && !hasUrl)}
 			>
 				{#if imageState === 'working'}
 					Saving
