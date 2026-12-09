@@ -19,6 +19,14 @@ interface ImageContent {
 	mimeType: string;
 }
 
+let queue: Promise<unknown> = Promise.resolve();
+
+function serial<T>(task: () => Promise<T>): Promise<T> {
+	const run = queue.then(task);
+	queue = run.catch(() => {});
+	return run;
+}
+
 function previewBlock(filePath: string): ImageContent[] {
 	try {
 		const image = nativeImage.createFromPath(filePath);
@@ -43,7 +51,9 @@ app.whenReady().then(async () => {
 			description:
 				'Render a web page as an MP4 by scrolling it from top to bottom, then save it to the Videos folder. Use for demo clips or visual documentation of a page.',
 			inputSchema: {
-				url: z.string().describe('Page address, for example https://example.com'),
+				url: z
+					.url({ protocol: /^https?$/ })
+					.describe('Page address starting with http or https, for example https://example.com'),
 				width: z.number().int().min(320).max(3840).optional().describe('Viewport width in pixels. Default 1440.'),
 				duration: z.number().min(1).max(60).optional().describe('Video length in seconds. Default 10.'),
 				fps: z.number().int().min(10).max(60).optional().describe('Frame rate. Default 60.'),
@@ -55,7 +65,9 @@ app.whenReady().then(async () => {
 			}
 		},
 		async ({ url, width, duration, fps, theme, zoom }) => {
-			const result = await renderVideo({ url, width, duration, fps, theme, zoom });
+			const result = await serial(() =>
+				renderVideo({ url, width, duration, fps, zoom, theme: theme ?? 'system' })
+			);
 
 			return {
 				content: [
@@ -75,7 +87,9 @@ app.whenReady().then(async () => {
 			description:
 				'Save the entire scrollable page as a PNG, and return a preview of it. Use to inspect how a page looks without scrolling it yourself.',
 			inputSchema: {
-				url: z.string().describe('Page address, for example https://example.com'),
+				url: z
+					.url({ protocol: /^https?$/ })
+					.describe('Page address starting with http or https, for example https://example.com'),
 				width: z.number().int().min(320).max(3840).optional().describe('Viewport width in pixels. Default 1440.'),
 				zoom: z.number().min(0.5).max(2).optional().describe('Page zoom. Default 1.'),
 				theme: z
@@ -85,7 +99,7 @@ app.whenReady().then(async () => {
 			}
 		},
 		async ({ url, width, theme, zoom }) => {
-			const result = await renderImage({ url, width, theme, zoom });
+			const result = await serial(() => renderImage({ url, width, zoom, theme: theme ?? 'system' }));
 
 			return {
 				content: [
