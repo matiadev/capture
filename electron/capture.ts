@@ -75,7 +75,7 @@ function fileBase(href: string, title: string): string {
 
 	const isIp = /^\d+(\.\d+){3}$/.test(host);
 	const site = isIp ? host : host.split('.')[0];
-	return site.replace(/[^a-zA-Z0-9.-]/g, '');
+	return site.replace(/[^a-zA-Z0-9.-]/g, '') || slugify(title);
 }
 
 function timestamp(): string {
@@ -200,9 +200,42 @@ interface OpenPageOptions {
 	url: string;
 	width: number;
 	height: number;
+	signal?: AbortSignal;
 }
 
-async function openPage({ url, width, height }: OpenPageOptions): Promise<BrowserWindow> {
+const LOAD_TIMEOUT = 30000;
+const PREPARE_TIMEOUT = 60000;
+
+function timeoutError(): Error {
+	const error = new Error('The page hit the load timeout');
+	error.name = 'TimeoutError';
+	return error;
+}
+
+function guard<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const finish = (settle: () => void): void => {
+			clearTimeout(timer);
+			signal?.removeEventListener('abort', onAbort);
+			settle();
+		};
+		const onAbort = (): void => finish(() => reject(cancelledError()));
+		const timer = setTimeout(() => finish(() => reject(timeoutError())), ms);
+
+		if (signal?.aborted) {
+			onAbort();
+			return;
+		}
+
+		signal?.addEventListener('abort', onAbort, { once: true });
+		promise.then(
+			(value) => finish(() => resolve(value)),
+			(error: unknown) => finish(() => reject(error))
+		);
+	});
+}
+
+async function openPage({ url, width, height, signal }: OpenPageOptions): Promise<BrowserWindow> {
 	const win = new BrowserWindow({
 		width,
 		height,
@@ -224,10 +257,11 @@ async function openPage({ url, width, height }: OpenPageOptions): Promise<Browse
 	let lastError: unknown;
 	for (let attempt = 0; attempt < 3; attempt++) {
 		try {
-			await win.loadURL(url);
+			await guard(win.loadURL(url), LOAD_TIMEOUT, signal);
 			return win;
 		} catch (error) {
 			lastError = error;
+			if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) break;
 			await sleep(400);
 		}
 	}
@@ -249,7 +283,9 @@ async function capture(
 	onProgress: ProgressCallback = () => {},
 	signal?: AbortSignal
 ): Promise<Omit<CaptureResult, 'url'>> {
-	const win = await openPage({ url, width, height });
+	onProgress({ progress: 0 });
+
+	const win = await openPage({ url, width, height, signal });
 	const frames = Math.max(2, Math.round(duration * fps));
 
 	win.webContents.setZoomFactor(clampZoom(zoom));
@@ -258,14 +294,16 @@ async function capture(
 	let ffmpeg: ChildProcess | null = null;
 	let ffmpegIn: Writable | null = null;
 	let done: Promise<void> | null = null;
+	let encoderError: unknown = null;
 
 	try {
-		if (signal?.aborted) throw cancelledError();
+		const info = await guard(
+			win.webContents.executeJavaScript(PREPARE, true),
+			PREPARE_TIMEOUT,
+			signal
+		);
 
-		onProgress({ progress: 0 });
-		const info = await win.webContents.executeJavaScript(PREPARE, true);
-
-		await reloadAndWait(win);
+		await guard(reloadAndWait(win), LOAD_TIMEOUT, signal);
 		await win.webContents.executeJavaScript(CLEAN_CSS, true);
 
 		const fresh = await win.webContents.executeJavaScript(MEASURE, true);
@@ -277,12 +315,11 @@ async function capture(
 		outPath = uniquePath(capturesDir(), name, '.mp4');
 		const fileName = path.basename(outPath);
 
-		onProgress({ progress: 0 });
-
 		for (let i = 0; i < frames; i++) {
 			if (signal?.aborted) throw cancelledError();
+			if (encoderError) throw encoderError;
 
-			const t = frames === 1 ? 1 : i / (frames - 1);
+			const t = i / (frames - 1);
 			const y = Math.round(easeInOutCubic(t) * maxScroll);
 
 			await win.webContents.executeJavaScript(scrollScript(y), true);
@@ -312,6 +349,7 @@ async function capture(
 				}
 
 				ffmpegIn = ffmpeg.stdin;
+				ffmpegIn.on('error', () => {});
 				let ffmpegError = '';
 				ffmpeg.stderr.on('data', (d: Buffer) => {
 					ffmpegError += d.toString();
@@ -327,13 +365,16 @@ async function capture(
 					);
 				});
 
-				done.catch(() => {});
+				done.catch((error: unknown) => {
+					encoderError = error;
+				});
 			}
 
 			const out = ffmpegIn;
-			if (!out) throw new Error('ffmpeg stdin unavailable');
+			const encoding = done;
+			if (!out || !encoding) throw new Error('ffmpeg stdin unavailable');
 			if (!out.write(png)) {
-				await new Promise((resolve) => out.once('drain', resolve));
+				await Promise.race([new Promise((resolve) => out.once('drain', resolve)), encoding]);
 			}
 
 			if (i % 5 === 0 || i === frames - 1) {
@@ -393,7 +434,7 @@ async function captureImage({
 	win.webContents.setZoomFactor(factor);
 
 	try {
-		const info = await win.webContents.executeJavaScript(PREPARE, true);
+		const info = await guard(win.webContents.executeJavaScript(PREPARE, true), PREPARE_TIMEOUT);
 		await win.webContents.executeJavaScript(CLEAN_CSS, true);
 
 		const fullHeight = Math.min(Math.round(info.height * factor), MAX_IMAGE_HEIGHT);
