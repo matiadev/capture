@@ -1,10 +1,8 @@
 import { nativeTheme } from 'electron';
 import { capture, captureImage } from './capture.ts';
-import type { CaptureOptions, CaptureResult, ImageResult } from '../src/lib/types.ts';
+import type { CaptureOptions, CaptureResult, ImageResult, ThemeMode } from '../src/lib/types.ts';
 
-export type { CaptureOptions, CaptureResult, ImageResult };
-
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type { CaptureOptions, CaptureResult, ImageResult, ThemeMode };
 
 interface CaptureCallOptions extends CaptureOptions {
 	theme?: ThemeMode;
@@ -21,7 +19,7 @@ function withUrl<T extends { name: string }>(result: T): T & { url: string } {
 }
 
 export async function renderVideo(
-	options: CaptureCallOptions = {} as CaptureCallOptions,
+	options: CaptureCallOptions,
 	onProgress?: (progress: { progress: number }) => void,
 	signal?: AbortSignal
 ): Promise<CaptureResult & { url: string }> {
@@ -30,7 +28,7 @@ export async function renderVideo(
 }
 
 export async function renderImage(
-	options: CaptureCallOptions = {} as CaptureCallOptions
+	options: CaptureCallOptions
 ): Promise<ImageResult & { url: string }> {
 	applyTheme(options.theme);
 	return withUrl(await captureImage(options));
