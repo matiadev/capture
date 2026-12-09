@@ -5,13 +5,16 @@ APP_NAME="Capture"
 APPIMAGE="${HOME}/Applications/${APP_NAME}.AppImage"
 DESKTOP="${HOME}/.local/share/applications/capture.desktop"
 ICON="${HOME}/.local/share/icons/hicolor/512x512/apps/capture.png"
-DATA="${HOME}/.config/Capture"
+CONFIG="${XDG_CONFIG_HOME:-${HOME}/.config}"
+DATA="${CONFIG}/Capture"
+MCP_DATA="${CONFIG}/Capture-mcp"
 
 usage() {
 	cat <<EOF
 Usage: $(basename "$0") [--dry-run]
 
-Removes the ${APP_NAME} AppImage, its desktop entry and icon, and ${DATA}.
+Removes the ${APP_NAME} AppImage, its desktop entry and icon, ${DATA},
+and ${MCP_DATA}.
 Saved captures are never touched.
 
 Options:
@@ -57,6 +60,7 @@ remove "${APPIMAGE}"
 remove "${DESKTOP}"
 remove "${ICON}"
 remove "${DATA}"
+remove "${MCP_DATA}"
 
 echo "Saved captures were left alone."
 

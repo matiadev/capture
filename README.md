@@ -103,7 +103,8 @@ touching anything. The scripts have a shebang and are executable, so the `bash`
 prefix is unnecessary. `pnpm app:install` and `pnpm app:uninstall` run the same
 files.
 
-That deletes the AppImage, the desktop entry, the icon, and `~/.config/Capture`.
+That deletes the AppImage, the desktop entry, the icon, `~/.config/Capture`, and
+`~/.config/Capture-mcp`.
 It never touches your captures in the video folder.
 
 ## Using it over MCP
@@ -134,8 +135,11 @@ Two tools are exposed:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `capture_video` | `url`, `width?`, `duration?`, `fps?`, `theme?` | file path |
-| `capture_image` | `url`, `width?`, `theme?` | file path plus a scaled preview |
+| `capture_video` | `url`, `width?`, `duration?`, `fps?`, `zoom?`, `theme?` | file path |
+| `capture_image` | `url`, `width?`, `zoom?`, `theme?` | file path plus a scaled preview |
+
+URLs must start with `http` or `https`. Calls run one at a time, and a call
+without `theme` renders with the system theme.
 
 The MCP server runs with its own user data directory (`~/.config/Capture-mcp`) so
 it can run at the same time as the window without both fighting over the profile.

@@ -55,7 +55,7 @@ cat > "${DESKTOP}" <<EOF
 Type=Application
 Name=${APP_NAME}
 Comment=Capture a full web page as video or image
-Exec=${APPIMAGE}
+Exec="${APPIMAGE}"
 Icon=${ICON}
 Terminal=false
 Categories=Utility;Graphics;
