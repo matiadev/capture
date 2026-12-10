@@ -5,6 +5,7 @@ export interface CaptureOptions {
 	duration?: number;
 	fps?: number;
 	zoom?: number;
+	scale?: number;
 }
 
 export interface CaptureProgress {

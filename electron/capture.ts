@@ -252,6 +252,7 @@ async function openPage({ url, width, height, signal }: OpenPageOptions): Promis
 		}
 	});
 
+	win.setContentSize(width, height);
 	win.webContents.setFrameRate(60);
 
 	let lastError: unknown;
@@ -279,7 +280,7 @@ function cancelledError(): Error {
 type ProgressCallback = (progress: { progress: number }) => void;
 
 async function capture(
-	{ url, width = 1440, height = 900, duration = 10, fps = 60, zoom }: CaptureOptions,
+	{ url, width = 1440, height = 900, duration = 10, fps = 60, zoom, scale = 1 }: CaptureOptions,
 	onProgress: ProgressCallback = () => {},
 	signal?: AbortSignal
 ): Promise<Omit<CaptureResult, 'url'>> {
@@ -288,7 +289,7 @@ async function capture(
 	const win = await openPage({ url, width, height, signal });
 	const frames = Math.max(2, Math.round(duration * fps));
 
-	win.webContents.setZoomFactor(clampZoom(zoom));
+	win.webContents.setZoomFactor(clampZoom(zoom) * scale);
 
 	let outPath: string | null = null;
 	let ffmpeg: ChildProcess | null = null;
@@ -426,10 +427,11 @@ async function captureImage({
 	url,
 	width = 1440,
 	height = 900,
-	zoom
+	zoom,
+	scale = 1
 }: CaptureOptions): Promise<Omit<ImageResult, 'url'>> {
 	const win = await openPage({ url, width, height });
-	const factor = clampZoom(zoom);
+	const factor = clampZoom(zoom) * scale;
 
 	win.webContents.setZoomFactor(factor);
 

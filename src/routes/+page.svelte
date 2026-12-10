@@ -22,8 +22,18 @@
 		'::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}' +
 		'html{scrollbar-width:none!important}';
 
+	const RESOLUTIONS = {
+		'720p': { width: 1280, height: 720, scale: 1 },
+		'1080p': { width: 1920, height: 1080, scale: 1 },
+		'2K': { width: 2560, height: 1440, scale: 4 / 3 },
+		'4K': { width: 3840, height: 2160, scale: 2 }
+	};
+
+	type Resolution = keyof typeof RESOLUTIONS;
+
 	let url = $state('');
-	let viewportWidth = $state(1440);
+	let resolution = $state<Resolution>('1080p');
+	let stageWidth = $state(0);
 	let zoom = $state(1);
 	let duration = $state(10);
 	let fps = $state(60);
@@ -49,6 +59,18 @@
 	const percent = $derived(Math.round(progress * 100));
 	const hasUrl = $derived(url.trim().length > 0);
 	const capturing = $derived(captureState === 'capturing');
+	const output = $derived(RESOLUTIONS[resolution]);
+	const previewZoom = $derived(
+		stageWidth > 0 ? (stageWidth * output.scale * zoom) / output.width : zoom
+	);
+
+	$effect(() => {
+		const factor = previewZoom;
+		try {
+			webview?.setZoomFactor(factor);
+		} catch {
+		}
+	});
 
 	let successTimer: ReturnType<typeof setTimeout> | undefined;
 	let imageTimer: ReturnType<typeof setTimeout> | undefined;
@@ -132,7 +154,7 @@
 		};
 		const onReady = () => {
 			try {
-				view.setZoomFactor(zoom);
+				view.setZoomFactor(previewZoom);
 			} catch {
 			}
 			scrollbarKey = null;
@@ -167,11 +189,6 @@
 
 	function setZoom(value: number) {
 		zoom = value;
-
-		try {
-			webview?.setZoomFactor(value);
-		} catch {
-		}
 	}
 
 	async function runCapture() {
@@ -197,8 +214,7 @@
 		try {
 			const outcome = await window.api.run({
 				url: target,
-				width: viewportWidth,
-				height: 900,
+				...output,
 				duration,
 				fps,
 				zoom
@@ -236,8 +252,7 @@
 		try {
 			const saved = await window.api.saveImage({
 				url: target,
-				width: viewportWidth,
-				height: 900,
+				...output,
 				zoom
 			});
 
@@ -366,6 +381,7 @@
 			{#key request.id}
 				<webview
 					{@attach attachWebview}
+					bind:clientWidth={stageWidth}
 					src={request.url}
 					partition="capture"
 					allowpopups
@@ -395,12 +411,12 @@
 
 	<div class="capture-bar">
 		<label class="ctl">
-			<span>Width</span>
+			<span>Resolution</span>
 			<span class="field">
-				<select bind:value={viewportWidth} disabled={capturing}>
-					<option value={1280}>1280 px</option>
-					<option value={1440}>1440 px</option>
-					<option value={1920}>1920 px</option>
+				<select bind:value={resolution} disabled={capturing}>
+					{#each Object.keys(RESOLUTIONS) as name (name)}
+						<option value={name}>{name}</option>
+					{/each}
 				</select>
 				<svg class="chevron" viewBox="0 0 12 12" aria-hidden="true">
 					<path d="M2 4l4 4 4-4" />
